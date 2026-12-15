@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>GO Online — Онлайн-игра Го</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            font-family: Arial, sans-serif;
+            background: #2b2b2b;
+            color: #f0f0f0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin: 0;
+            padding: 20px;
+        }
+        h1 { margin: 5px 0 15px; color: #e8c47a; }
+        #status {
+            font-size: 18px;
+            font-weight: bold;
+            margin-bottom: 12px;
+            min-height: 24px;
+            color: #9be89b;
+        }
+        #controls {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            justify-content: center;
+            margin-bottom: 15px;
+        }
+        input {
+            padding: 8px 10px;
+            font-size: 15px;
+            border-radius: 4px;
+            border: none;
+            width: 140px;
+            text-transform: uppercase;
+        }
+        button {
+            padding: 8px 16px;
+            font-size: 15px;
+            cursor: pointer;
+            border: none;
+            border-radius: 4px;
+            background: #e8c47a;
+            color: #222;
+            font-weight: bold;
+        }
+        button:hover { background: #f5d896; }
+        button:disabled { background: #777; cursor: not-allowed; }
+        #board {
+            border-collapse: collapse;
+            background: #d9a95b;
+            box-shadow: 0 8px 25px rgba(0,0,0,0.5);
+        }
+        #board td {
+            width: 42px;
+            height: 42px;
+            border: 1px solid #5a3e14;
+            cursor: pointer;
+            position: relative;
+        }
+        #board td:hover { background: #e6b96e; }
+        #board td.black::after {
+            content: '';
+            position: absolute;
+            top: 5px; left: 5px;
+            width: 30px; height: 30px;
+            background: radial-gradient(circle at 30% 30%, #555, #000);
+            border-radius: 50%;
+        }
+        #board td.white::after {
+            content: '';
+            position: absolute;
+            top: 5px; left: 5px;
+            width: 30px; height: 30px;
+            background: radial-gradient(circle at 30% 30%, #fff, #ccc);
+            border: 1px solid #333;
+            border-radius: 50%;
+        }
+    </style>
+</head>
+<body>
+    <h1>GO Online</h1>
+    <div id="status">Подключение к серверу...</div>
+
+    <div id="controls">
+        <button id="create-room">Создать комнату</button>
+        <input id="room-id-input" placeholder="ID комнаты" />
+        <button id="join-room">Присоединиться</button>
+        <button id="surrender" style="display:none; background:#e06666;">Сдаться</button>
+    </div>
+
+    <table id="board"></table>
+
+    <script>
+        // Подключаемся к нашему серверу
+        const ws = new WebSocket('ws://localhost:8765');
+        let myColor = null;      // 1 - black, 2 - white
+        let currentTurn = 1;     // чей сейчас ход
+        let gameActive = false;
+
+        ws.onopen = () => {
+            setStatus('Подключено к серверу. Создайте комнату или введите ID.');
+            renderEmptyBoard();
+        };
+
+        ws.onclose = () => {
+            setStatus('Соединение с сервером потеряно. Перезапустите сервер.');
+        };
+
+        ws.onmessage = (event) => {
+            const data = JSON.parse(event.data);
+
+            switch (data.type) {
+                case 'room_created':
+                    setStatus(`Комната создана! Ваш ID: ${data.room_id}. Ждём второго игрока...`);
+                    document.getElementById('room-id-input').value = data.room_id;
+                    document.getElementById('surrender').style.display = 'inline-block';
+                    break;
+
+                case 'joined':
+                    myColor = (data.color === 'black') ? 1 : 2;
+                    setStatus(`Вы в комнате ${data.room_id}. Ваш цвет: ${data.color === 'black' ? 'чёрный' : 'белый'}.`);
+                    document.getElementById('surrender').style.display = 'inline-block';
+                    break;
+
+                case 'game_started':
+                    gameActive = true;
+                    currentTurn = data.current_turn;
+                    renderBoard(data.board);
+                    updateTurnStatus();
+                    break;
+
+                case 'board_update':
+                    currentTurn = data.current_turn;
+                    renderBoard(data.board);
+                    updateTurnStatus();
+                    break;
+
+                case 'game_over':
+                    gameActive = false;
+                    setStatus(`Игра окончена: ${data.message}`);
+                    break;
+
+                case 'error':
+                    alert(`Ошибка: ${data.message}`);
+                    break;
+            }
+        };
+
+        function setStatus(text) {
+            document.getElementById('status').textContent = text;
+        }
+
+        function updateTurnStatus() {
+            if (!gameActive) return;
+            if (currentTurn === myColor) {
+                setStatus('Ваш ход! Кликните по пустой клетке.');
+            } else {
+                setStatus('Ход соперника. Подождите...');
+            }
+        }
+
+        function renderEmptyBoard() {
+            const table = document.getElementById('board');
+            table.innerHTML = '';
+            for (let y = 0; y < 9; y++) {
+                const row = table.insertRow();
+                for (let x = 0; x < 9; x++) {
+                    row.insertCell();
+                }
+            }
+        }
+
+        function renderBoard(board) {
+            const table = document.getElementById('board');
+            table.innerHTML = '';
+            for (let y = 0; y < board.length; y++) {
+                const row = table.insertRow();
+                for (let x = 0; x < board[y].length; x++) {
+                    const cell = row.insertCell();
+                    if (board[y][x] === 1) cell.classList.add('black');
+                    if (board[y][x] === 2) cell.classList.add('white');
+
+                    cell.addEventListener('click', () => {
+                        if (!gameActive) return;
+                        ws.send(JSON.stringify({ type: 'make_move', x, y }));
+                    });
+                }
+            }
+        }
+
+        document.getElementById('create-room').addEventListener('click', () => {
+            ws.send(JSON.stringify({ type: 'create_room' }));
+        });
+
+        document.getElementById('join-room').addEventListener('click', () => {
+            const roomId = document.getElementById('room-id-input').value.trim().toUpperCase();
+            if (!roomId) return alert('Введите ID комнаты');
+            ws.send(JSON.stringify({ type: 'join_room', room_id: roomId }));
+        });
+
+        document.getElementById('surrender').addEventListener('click', () => {
+            ws.send(JSON.stringify({ type: 'surrender' }));
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,36 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.8'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Lint with flake8
+        run: flake8 server/ --max-line-length=120
+
+      - name: Run unit tests
+        run: |
+          cd server
+          pytest -v
+
+      - name: Deploy to Staging (simulation)
+        run: echo "Deploying to Staging..."
+
+      - name: Deploy to Production (simulation)
+        run: echo "Deploying to Production..."
