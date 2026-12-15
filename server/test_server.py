@@ -30,3 +30,4 @@ def test_game_room_initial_state():
     assert room.status == "waiting"
     assert room.current_turn == 1
     assert len(room.players) == 0
+    
