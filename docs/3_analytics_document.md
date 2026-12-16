@@ -56,14 +56,21 @@
 
 ### Диаграмма вариантов использования (Use Case)
 ```mermaid
-usecaseDiagram
-    actor Игрок
-    Игрок --> (Создать комнату)
-    Игрок --> (Присоединиться по ID)
-    Игрок --> (Поставить камень на пересечение)
-    Игрок --> (Пропустить ход)
-    Игрок --> (Отправить сообщение в чат)
-    Игрок --> (Сдаться)
+flowchart LR
+    actor["Игрок"]
+    uc1(["Создать комнату"])
+    uc2(["Присоединиться по ID"])
+    uc3(["Поставить камень"])
+    uc4(["Пропустить ход"])
+    uc5(["Отправить сообщение в чат"])
+    uc6(["Сдаться"])
+
+    actor --> uc1
+    actor --> uc2
+    actor --> uc3
+    actor --> uc4
+    actor --> uc5
+    actor --> uc6
 ```
 
 ### Диаграмма последовательности (Sequence): партия с захватом, пасом и подсчётом
@@ -99,10 +106,12 @@ sequenceDiagram
 ```mermaid
 stateDiagram-v2
     [*] --> waiting : create_room
-    waiting --> in_progress : join_room (второй игрок)
-    in_progress --> in_progress : make_move / chat
-    in_progress --> in_progress : pass (1-й пас)
-    in_progress --> finished : 2 паса подряд (scoring)
-    in_progress --> finished : surrender / disconnect
+    waiting --> in_progress : join_room
+    in_progress --> in_progress : make_move
+    in_progress --> in_progress : chat
+    in_progress --> in_progress : pass
+    in_progress --> finished : два паса
+    in_progress --> finished : surrender
+    in_progress --> finished : disconnect
     finished --> [*]
 ```
