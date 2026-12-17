@@ -54,4 +54,3 @@ def test_territory_simple():
     black_territory, white_territory = board.compute_territory()
     assert black_territory == 6
     assert white_territory == 0
-    
