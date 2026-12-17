@@ -1,103 +1,104 @@
 # 4. Архитектура системы
 
 ## 4.1. Цель раздела
-Описать компонентную и классовую структуру приложения, распределение ответственности между клиентом и сервером, а также формат сетевого протокола.
+Описать компонентную структуру, обосновать архитектурные решения, сравнить альтернативы, оценить риски и связать архитектуру с требованиями FR/NFR.
 
 ## 4.2. Ключевые архитектурные решения
-1. **Авторитарный сервер:** вся игровая логика (правила, дыхания, захваты, ко, подсчёт территории) выполняется на сервере. Клиент только отображает состояние и отправляет намерения.
-2. **WebSocket + JSON:** двусторонний постоянный канал связи для мгновенной синхронизации доски и чата.
-3. **In-memory комнаты:** словарь `rooms = {}` на сервере хранит активные `GameRoom`; при отключении всех участников комната удаляется.
-4. **Canvas-рендеринг:** доска 19×19 рисуется программно на `<canvas>` в дубовой палитре, что даёт гибкость отрисовки линий, звёздных точек и камней.
+1. **Авторитарный сервер:** правила, дыхания, захваты, ко и подсчёт территории выполняются только на сервере; клиент отображает состояние и шлёт намерения.
+2. **WebSocket + JSON:** постоянный двусторонний канал для синхронизации доски и чата.
+3. **In-memory комнаты (`rooms = {}`):** быстрое хранение короткоживущих партий без СУБД.
+4. **Canvas-рендеринг 19×19:** программная отрисовка линий, звёздных точек и камней.
 
-## 4.3. C4-диаграммы
+## 4.3. C4-диаграммы (читаемые, короткие подписи)
 
-### Уровень 1: System Context
+### Context
 ```mermaid
-C4Context
-    title Контекст системы GO Online 19x19
-    Person(player, "Игрок", "Пользователь браузера (локально или в локальной сети)")
-    System(goOnline, "GO Online 19x19", "Веб-приложение для игры в Го в реальном времени")
-    Rel(player, goOnline, "Играет через браузер", "WebSocket / HTTP")
+%%{init: {'theme':'base', 'themeVariables': {'fontSize':'14px'}}}%%
+flowchart LR
+    P["Игрок<br/>(браузер)"]
+    S["GO Online<br/>(веб-приложение)"]
+    P -->|"WebSocket / HTTP"| S
 ```
 
-### Уровень 2: Container
+### Container
 ```mermaid
-C4Container
-    title Контейнеры GO Online 19x19
-    Person(player, "Игрок")
-    Container(client, "Веб-клиент", "HTML5 Canvas, CSS3, JS", "Отрисовка доски 19x19, чат, отправка JSON-команд")
-    Container(server, "WebSocket-сервер", "Python 3.8, websockets 13.1", "Комнаты, правила Го, подсчёт очков, маршрутизация чата")
-    Rel(player, client, "Открывает в браузере", "file:// / HTTP")
-    Rel(client, server, "Обменивается JSON-сообщениями", "ws://localhost:8765 или ws://<IP>:8765")
+%%{init: {'theme':'base', 'themeVariables': {'fontSize':'14px'}}}%%
+flowchart TB
+    P["Игрок"]
+    subgraph C["Веб-клиент"]
+        UI["Canvas 19×19<br/>чат, кнопки"]
+    end
+    subgraph S["WebSocket-сервер (Python 3.8)"]
+        H["handler"]
+        GR["GameRoom"]
+        BD["Board"]
+    end
+    P -->|"браузер"| UI
+    UI -->|"JSON / ws://host:8765"| H
+    H --> GR --> BD
 ```
 
-## 4.4. Диаграмма классов серверной части
-
+### Component (C4 Component, адаптировано в flowchart)
 ```mermaid
-classDiagram
-    class Board {
-        +int size = 19
-        +int[][] grid
-        +tuple ko_state
-        +snapshot() tuple
-        +in_bounds(x, y) bool
-        +get_group(x, y, grid) (set, set)
-        +try_place_stone(x, y, color) (bool, str, int)
-        +pass_move()
-        +compute_territory() (int, int)
-    }
-
-    class Player {
-        +str id
-        +WebSocket websocket
-        +int color
-    }
-
-    class GameRoom {
-        +str id
-        +Player[] players
-        +Board board
-        +int current_turn
-        +str status
-        +dict captures
-        +dict remaining_stones
-        +int consecutive_passes
-        +list last_move
-        +state_payload(extra) dict
-        +send_to(player, message)
-        +broadcast(message)
-        +add_player(websocket) Player
-        +make_move(player, x, y)
-        +pass_turn(player)
-        +finish_by_scoring()
-        +handle_surrender(player)
-        +chat(player, text)
-        +remove_player(websocket)
-    }
-
-    GameRoom "1" *-- "1" Board
-    GameRoom "1" *-- "0..2" Player
+%%{init: {'theme':'base', 'themeVariables': {'fontSize':'14px'}}}%%
+flowchart TB
+    subgraph CLIENT["Веб-клиент"]
+        WS_CL["WS Client"]
+        REN["Canvas Renderer"]
+        CHAT["Chat UI"]
+    end
+    subgraph SERVER["WebSocket-сервер"]
+        HANDLER["handler<br/>маршрутизация JSON"]
+        ROOM["GameRoom<br/>очередь, статус, счёт"]
+        BOARD["Board<br/>дыхания, захват, ко, территория"]
+        PLAYER["Player<br/>ws, color, id"]
+    end
+    WS_CL -->|"JSON"| HANDLER
+    HANDLER --> ROOM
+    ROOM --> BOARD
+    ROOM --> PLAYER
+    REN --> WS_CL
+    CHAT --> WS_CL
 ```
 
-## 4.5. Протокол WebSocket-сообщений (JSON)
+## 4.4. Архитектурные решения и альтернативы
 
-| Направление | `type` | Поля | Назначение |
+| Решение | Альтернатива | Почему выбрано | Связь с FR/NFR |
 | :--- | :--- | :--- | :--- |
-| Клиент → Сервер | `create_room` | — | Создать новую комнату |
-| Клиент → Сервер | `join_room` | `room_id` | Войти в комнату по 6-символьному ID |
-| Клиент → Сервер | `make_move` | `x`, `y` | Поставить камень в точку пересечения |
-| Клиент → Сервер | `pass` | — | Пропустить ход |
-| Клиент → Сервер | `chat` | `text` | Отправить сообщение в чат комнаты |
-| Клиент → Сервер | `surrender` | — | Сдаться |
-| Сервер → Клиент | `room_created` | `room_id` | Подтверждение создания комнаты |
-| Сервер → Клиент | `joined` | `room_id`, `color` | Подтверждение входа и цвет камней |
-| Сервер → Клиент | `game_started` | `board`, `board_size`, `current_turn`, `captures`, `remaining_stones` | Старт партии |
-| Сервер → Клиент | `board_update` | `board`, `current_turn`, `captures`, `remaining_stones`, `last_move`, `message` | Обновление состояния после хода/паса |
-| Сервер → Клиент | `chat` | `color`, `text` | Доставка сообщения чата |
-| Сервер → Клиент | `game_over` | `reason`, `winner`, `message`, `black_score`, `white_score`, `komi`, `captures` | Завершение партии |
-| Сервер → Клиент | `error` | `message` | Ошибка валидации / комнаты |
+| WebSocket + JSON | HTTP polling / REST | Двусторонний real-time, меньше задержка и overhead | FR-3, FR-7, FR-8; NFR производительность |
+| Авторитарный сервер | Клиентская валидация | Защита от читерства, единое состояние | FR-4…FR-7; NFR надёжность |
+| In-memory `rooms = {}` | PostgreSQL/Redis | Скорость MVP, нет транзакций для коротких партий | FR-1, FR-2; ограничение MVP |
+| Canvas 19×19 | DOM-таблица 361 ячейка | Быстрее отрисовка, гибкие градиенты и клики | NFR удобство, производительность |
+| Python + `websockets` | Node.js / Go | Быстрый прототип, читаемый `asyncio` | FR-1…FR-9; NFR совместимость |
 
-## 4.6. Сетевая топология
-- Сервер запускается на `0.0.0.0:8765` — принимает подключения со всех сетевых интерфейсов.
-- Локально клиент подключается к `ws://localhost:8765`.
-- В локальной сети клиент подключается к `ws://<IPv4-сервера>:8765` (порт 8765 должен быть разрешён в брандмауэре).
+## 4.5. Технические риски и меры снижения
+
+| Риск | Проявление | Мера снижения |
+| :--- | :--- | :--- |
+| Гонка ходов | Два `make_move` одновременно | Один event loop, синхронная проверка до `await`; смена `current_turn` до broadcast |
+| Утечка памяти комнат | Комнаты не удаляются | Удаление при `len(players)==0` |
+| Некорректный JSON | `json.loads`/`int()` падают | В развитии — `try/except`, Pydantic-схемы, rate limiting |
+| Отсутствие TLS | `ws://` без шифрования | В продакшене `wss://` + Nginx reverse proxy |
+| Короткий ID комнаты | Подбор ID | В развитии — длинный криптостойкий токен + аутентификация |
+| Нет горизонтального масштабирования | Второй сервер не видит комнаты | Вынести `rooms` в Redis, sticky sessions/pub-sub |
+
+## 4.6. Трассируемость FR → компонент/класс
+
+| FR | Компонент/класс | Архитектурное решение |
+| :--- | :--- | :--- |
+| FR-1 | `handler`, `GameRoom.add_player` | WebSocket, авторитарный сервер |
+| FR-2 | `handler`, `GameRoom.add_player` | WebSocket, in-memory комнаты |
+| FR-3 | `GameRoom.make_move`, `Board.try_place_stone` | Авторитарная проверка на сервере |
+| FR-4 | `Board.get_group` | Доменная логика в `Board` |
+| FR-5 | `Board.try_place_stone` | Доменная логика в `Board` |
+| FR-6 | `Board.ko_state` | Доменная логика в `Board` |
+| FR-7 | `GameRoom.pass_turn`, `finish_by_scoring` | Серверный подсчёт, broadcast `game_over` |
+| FR-8 | `GameRoom.chat` | WebSocket broadcast |
+| FR-9 | `GameRoom.handle_surrender`, `remove_player` | Обработка `ConnectionClosed` |
+
+## 4.7. Сетевая топология
+- Сервер: `websockets.serve(handler, "0.0.0.0", 8765)`.
+- Локально: `ws://localhost:8765`; в LAN: `ws://<IPv4>:8765`.
+
+## 4.8. Журнал использования LLM
+Подробно — в `docs/llm_log.md`. Кратко: LLM дал каркас классов и черновики C4; самостоятельно заменены C4 на читаемые flowchart, обоснованы альтернативы, добавлены риски и трассируемость.

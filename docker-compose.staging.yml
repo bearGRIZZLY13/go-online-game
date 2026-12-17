@@ -1,0 +1,16 @@
+services:
+  go-server-staging:
+    image: go-online-game:staging
+    container_name: go-staging
+    ports:
+      - "8765:8765"
+    environment:
+      - WS_HOST=0.0.0.0
+      - WS_PORT=8765
+      - APP_ENV=staging
+    healthcheck:
+      test: ["CMD", "python", "server/healthcheck.py"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped

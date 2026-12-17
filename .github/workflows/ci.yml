@@ -10,27 +10,69 @@ jobs:
   build-and-test:
     runs-on: ubuntu-22.04
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.8'
+      - run: pip install -r requirements.txt
+      - run: flake8 server/ --max-line-length=120
+      - run: cd server && pytest -v
+      - name: Build Docker image
+        run: docker build -t go-online-game:${{ github.sha }} -t go-online-game:latest .
+      - name: Save image artifact
+        run: docker save go-online-game:${{ github.sha }} | gzip > image.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image
+          path: image.tar.gz
 
-      - name: Install dependencies
-        run: pip install -r requirements.txt
-
-      - name: Lint with flake8
-        run: flake8 server/ --max-line-length=120
-
-      - name: Run unit tests
+  staging-and-e2e:
+    needs: build-and-test
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: image
+      - run: docker load < image.tar.gz
+      - run: docker tag go-online-game:${{ github.sha }} go-online-game:staging
+      - name: Start Staging
+        run: docker compose -f docker-compose.staging.yml up -d
+      - name: Wait for Staging health
         run: |
-          cd server
-          pytest -v
+          for i in {1..20}; do
+            status=$(docker inspect --format='{{json .State.Health.Status}}' go-staging | tr -d '"')
+            if [ "$status" = "healthy" ]; then break; fi
+            sleep 2
+          done
+      - name: Run E2E against Staging
+        run: |
+          pip install -r requirements.txt
+          E2E_WS_URL=ws://localhost:8765 pytest tests/e2e -v
+      - name: Stop Staging
+        if: always()
+        run: docker compose -f docker-compose.staging.yml down
 
-      - name: Deploy to Staging (simulation)
-        run: echo "Deploying to Staging..."
-
-      - name: Deploy to Production (simulation)
-        run: echo "Deploying to Production..."
+  production:
+    needs: staging-and-e2e
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: image
+      - run: docker load < image.tar.gz
+      - run: docker tag go-online-game:${{ github.sha }} go-online-game:production
+      - name: Start Production
+        run: docker compose -f docker-compose.production.yml up -d
+      - name: Wait for Production health
+        run: |
+          for i in {1..20}; do
+            status=$(docker inspect --format='{{json .State.Health.Status}}' go-production | tr -d '"')
+            if [ "$status" = "healthy" ]; then break; fi
+            sleep 2
+          done
+      - name: Stop Production
+        if: always()
+        run: docker compose -f docker-compose.production.yml down
+        

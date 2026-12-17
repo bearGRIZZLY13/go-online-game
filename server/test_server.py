@@ -1,32 +1,57 @@
-from main import Board, GameRoom
+from main import Board
 
 
 def test_place_stone_on_empty_cell():
-    """Камень успешно ставится на пустую клетку."""
     board = Board(9)
-    assert board.place_stone(0, 0, 1) is True
+    ok, err, captured = board.try_place_stone(0, 0, 1)
+    assert ok is True
     assert board.grid[0][0] == 1
 
 
-def test_place_stone_on_occupied_cell():
-    """Нельзя поставить камень на уже занятую клетку."""
-    board = Board(9)
-    board.place_stone(3, 3, 1)
-    assert board.place_stone(3, 3, 2) is False
-    assert board.grid[3][3] == 1  # Камень не перезаписался
+def test_capture_surrounded_stone():
+    board = Board(5)
+    assert board.try_place_stone(1, 1, 2)[0]
+    assert board.try_place_stone(0, 1, 1)[0]
+    assert board.try_place_stone(2, 1, 1)[0]
+    assert board.try_place_stone(1, 0, 1)[0]
+    ok, err, captured = board.try_place_stone(1, 2, 1)
+    assert ok is True
+    assert captured == 1
+    assert board.grid[1][1] == 0
 
 
-def test_move_out_of_bounds():
-    """Нельзя поставить камень за пределами доски 9x9."""
-    board = Board(9)
-    assert board.is_valid_move(-1, 0) is False
-    assert board.is_valid_move(9, 0) is False
-    assert board.is_valid_move(0, 9) is False
+def test_suicide_is_forbidden():
+    board = Board(5)
+    assert board.try_place_stone(0, 1, 2)[0]
+    assert board.try_place_stone(2, 1, 2)[0]
+    assert board.try_place_stone(1, 0, 2)[0]
+    assert board.try_place_stone(1, 2, 2)[0]
+    ok, err, _ = board.try_place_stone(1, 1, 1)
+    assert ok is False
+    assert "Самоубийственный" in err
 
 
-def test_game_room_initial_state():
-    """Новая комната создаётся в ожидании игроков, первыми ходят чёрные."""
-    room = GameRoom("TEST01")
-    assert room.status == "waiting"
-    assert room.current_turn == 1
-    assert len(room.players) == 0
+def test_ko_rule_rejects_repeated_position():
+    board = Board(5)
+    board.grid[2][0] = 2
+    board.grid[2][2] = 2
+    board.grid[3][1] = 2
+    board.grid[2][1] = 1
+    old_grid = [row[:] for row in board.grid]
+    old_grid[2][1] = 0
+    old_grid[1][1] = 2
+    board.ko_state = tuple(tuple(row) for row in old_grid)
+    ok, err, _ = board.try_place_stone(1, 1, 2)
+    assert ok is False
+    assert "ко" in err.lower()
+
+
+def test_territory_simple():
+    board = Board(3)
+    board.grid[0][0] = 1
+    board.grid[0][1] = 1
+    board.grid[0][2] = 1
+    black_territory, white_territory = board.compute_territory()
+    assert black_territory == 6
+    assert white_territory == 0
+    
