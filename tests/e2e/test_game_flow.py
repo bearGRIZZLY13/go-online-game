@@ -38,7 +38,6 @@ async def flow():
         over2 = await recv_until(ws2, "game_over")
         assert "black_score" in over1 and "white_score" in over1
         assert "black_score" in over2 and "white_score" in over2
-        assert False, "Имитация сбоя E2E для демонстрации остановки пайплайна"
 
 
 def test_full_game_flow():
